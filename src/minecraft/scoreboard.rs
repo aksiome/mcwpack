@@ -8,7 +8,7 @@ impl NbtFormat for Scoreboard {}
 pub struct Scoreboard {
     pub data: Data,
     #[serde(rename = "DataVersion")]
-    pub version: u16,
+    pub version: i32,
 }
 
 #[derive(Serialize, Deserialize)]

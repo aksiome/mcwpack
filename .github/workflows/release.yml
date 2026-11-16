@@ -1,34 +1,103 @@
-name: rust-build release
+name: release
 
 on:
   release:
     types: [created]
 
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  release:
-    name: release ${{ matrix.target }}
-    runs-on: ubuntu-latest
+  build:
+    name: build ${{ matrix.output }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - target: x86_64-pc-windows-gnu
-            output: mcwpack-windows
-            archive: zip
-          - target: x86_64-unknown-linux-musl
-            output: mcwpack-linux
-            archive: tar.gz
-          - target: x86_64-apple-darwin
-            output: mcwpack-macos
-            archive: zip
+          - os: windows-latest
+            targets: x86_64-pc-windows-msvc
+            output: mcwpack-windows.zip
+          - os: ubuntu-latest
+            targets: x86_64-unknown-linux-musl
+            output: mcwpack-linux.tar.gz
+          - os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
+            output: mcwpack-macos.zip
     steps:
-      - uses: actions/checkout@master
-      - name: Compile and release
-        uses: rust-build/rust-build.action@master
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          RUSTTARGET: ${{ matrix.target }}
-          ARCHIVE_TYPES: ${{ matrix.archive }}
-          ARCHIVE_NAME: ${{ matrix.output }}
-          EXTRA_FILES: "README.md LICENSE"
+          targets: ${{ matrix.targets }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build (windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --release --locked --target x86_64-pc-windows-msvc
+          mkdir dist && cp target/x86_64-pc-windows-msvc/release/mcwpack.exe README.md LICENSE dist/
+          cd dist && 7z a "../${{ matrix.output }}" *
+
+      - name: Build (linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y musl-tools
+          cargo build --release --locked --target x86_64-unknown-linux-musl
+          mkdir dist && cp target/x86_64-unknown-linux-musl/release/mcwpack README.md LICENSE dist/
+          tar -czf "${{ matrix.output }}" -C dist .
+
+      - name: Build (macos, universal binary)
+        if: runner.os == 'macOS'
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          mkdir dist
+          lipo -create -output dist/mcwpack \
+            target/aarch64-apple-darwin/release/mcwpack \
+            target/x86_64-apple-darwin/release/mcwpack
+          cp README.md LICENSE dist/
+          cd dist && zip -r "../${{ matrix.output }}" .
+
+      - name: Upload release asset
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" "${{ matrix.output }}" --clobber
+
+  publish:
+    name: publish to crates.io
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for crates.io trusted publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Check version
+        id: version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')"
+          if [ "v$version" != "${{ github.event.release.tag_name }}" ]; then
+            echo "::error::release tag ${{ github.event.release.tag_name }} does not match Cargo.toml version v$version"
+            exit 1
+          fi
+          # skip versions that were already published (e.g. manually)
+          if curl -sf https://index.crates.io/mc/wp/mcwpack | jq -e --arg v "$version" 'select(.vers == $v)' > /dev/null; then
+            echo "::notice::mcwpack $version is already on crates.io, skipping publish"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: rust-lang/crates-io-auth-action@v1
+        if: steps.version.outputs.skip != 'true'
+        id: auth
+
+      - if: steps.version.outputs.skip != 'true'
+        run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}

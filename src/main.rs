@@ -1,11 +1,13 @@
-use std::io::Write;
-use std::path::PathBuf;
+mod cli;
 
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Instant;
+
+use anyhow::Result;
 use clap::Parser;
-use log::{Level, LevelFilter};
-use mcwpack::utils::*;
-use mcwpack::Config;
-use mcwpack::Context;
+use log::LevelFilter;
+use mcwpack::{Config, DirOutput, Packager, ZipOutput};
 
 const DEFAULT_CONFIG: &str = "mcwpack.yaml";
 
@@ -41,7 +43,13 @@ pub struct Opts {
     noprompt: bool,
 }
 
-fn main() {
+#[derive(Clone, Copy)]
+enum OutputKind {
+    Zip,
+    Dir,
+}
+
+fn main() -> ExitCode {
     let opts = Opts::parse();
 
     if opts.colors {
@@ -49,55 +57,61 @@ fn main() {
         console::set_colors_enabled_stderr(true);
     }
 
-    let verbosity = match (opts.verbose, opts.quiet) {
+    cli::init_logger(match (opts.verbose, opts.quiet) {
         (true, _) => LevelFilter::Trace,
         (_, true) => LevelFilter::Error,
         _ => LevelFilter::Warn,
-    };
-
-    env_logger::builder().format(|buf, record| {
-        writeln!(buf, "{} {}", match record.level() {
-            Level::Trace => console::style("(-)").black().bold(),
-            Level::Debug => console::style("(>)").magenta().bold(),
-            Level::Info => console::style("(i)").cyan().bold(),
-            Level::Warn => console::style("(!)").yellow().bold(),
-            Level::Error => console::style("(x)").red().bold(),
-        }, match record.level() {
-            Level::Warn => console::style(record.args()).yellow(),
-            Level::Error => console::style(record.args()).red(),
-            _ => console::style(record.args()),
-        })
-    }).filter(Some("mcwpack"), verbosity).init();
-
-    let world = opts.world.to_owned().map(|p| p.canonicalize().unwrap_or_else(|err| {
-        log::error!("the world path is not valid ({})", err);
-        std::process::exit(1);
-    })).unwrap_or_else(|| {
-        if opts.noprompt {
-            log::error!("a world path must be provided when noprompt is enabled");
-            std::process::exit(1);
-        }
-        enter_path("Please enter the world path: ", true).canonicalize().unwrap()
     });
 
-    let config = opts.config.to_owned().unwrap_or_else(|| world.join(DEFAULT_CONFIG));
-
-    if let Some(config) = Config::load(&config, opts.noprompt) {
-        let (context, target) = match (opts.dir, opts.zip) {
-            (Some(path), _) => (Context::Dir, path),
-            (_, Some(path)) => (Context::Zip, path.with_extension("zip")),
-            _ if opts.noprompt => {
-                log::error!("a target path must be provided when noprompt is enabled (use either -z or -d)");
-                std::process::exit(1);
-            },
-            _ => (Context::Zip, enter_path("Please enter the zip output path: ", false).with_extension("zip"))
-        };
-
-        if !target.exists() || !opts.noprompt && match context {
-            Context::Dir => confirm("The output directory already exists, do you want to continue?", true),
-            Context::Zip => confirm("The output zip file already exists, do you want to replace it?", true),
-        } {
-            context.package(config, &world, &target);
-        };
+    match run(opts) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            log::error!("{err:#}");
+            ExitCode::FAILURE
+        },
     }
+}
+
+fn run(opts: Opts) -> Result<()> {
+    let world = match &opts.world {
+        Some(path) => cli::canonicalize(path).map_err(|err| anyhow::anyhow!("the world path is not valid ({err})"))?,
+        None if opts.noprompt => anyhow::bail!("a world path must be provided when noprompt is enabled"),
+        None => cli::canonicalize(&cli::enter_path("Please enter the world path: ", true))?,
+    };
+
+    let config_path = opts.config.clone().unwrap_or_else(|| world.join(DEFAULT_CONFIG));
+    let Some(config) = cli::load_config(&config_path, opts.noprompt) else {
+        anyhow::bail!("no valid config file");
+    };
+
+    let (kind, target) = match (opts.dir, opts.zip) {
+        (Some(path), _) => (OutputKind::Dir, path),
+        (_, Some(path)) => (OutputKind::Zip, path.with_extension("zip")),
+        _ if opts.noprompt => anyhow::bail!("a target path must be provided when noprompt is enabled (use either -z or -d)"),
+        _ => (OutputKind::Zip, cli::enter_path("Please enter the zip output path: ", false).with_extension("zip")),
+    };
+
+    // with noprompt an existing output is overwritten (same as the default answer)
+    let proceed = !target.exists() || opts.noprompt || match kind {
+        OutputKind::Dir => cli::confirm("The output directory already exists, do you want to continue?", true),
+        OutputKind::Zip => cli::confirm("The output zip file already exists, do you want to replace it?", true),
+    };
+    if !proceed {
+        return Ok(());
+    }
+
+    package(config, world, kind, &std::path::absolute(&target)?)
+}
+
+fn package(config: Config, world: PathBuf, kind: OutputKind, target: &Path) -> Result<()> {
+    let time = Instant::now();
+    cli::print_start(&world);
+
+    match kind {
+        OutputKind::Dir => Packager::new(config, world, DirOutput::new(target)).with_progress().run()?,
+        OutputKind::Zip => Packager::new(config, world, ZipOutput::create(target)?).with_progress().run()?,
+    }
+
+    cli::print_finish(target, &time.elapsed());
+    Ok(())
 }

@@ -27,9 +27,21 @@ clean_chunks: true
 # Filter accepted objectives (using glob patterns)
 # accepted_objectives:
 # Filter accepted file entries (using glob patterns)
+# Since 26.1 dimensions live in dimensions/<namespace>/<name>/ and data files
+# are namespaced (data/minecraft/scoreboard.dat, data/minecraft/maps/1.dat, ...)
+# To also keep the nether, the end and custom dimensions use:
+#   - dimensions/*/*/data/**/*.dat
+#   - dimensions/*/*/region/*.mca
+#   - dimensions/*/*/entities/*.mca
+#   - dimensions/*/*/poi/*.mca
 accepted_entries:
-  - data/*.dat
+  - data/**/*.dat
   - datapacks/*
+  - dimensions/minecraft/overworld/data/**/*.dat
+  - dimensions/minecraft/overworld/region/*.mca
+  - dimensions/minecraft/overworld/entities/*.mca
+  - dimensions/minecraft/overworld/poi/*.mca
+  # Pre 26.1 layout
   - poi/*.mca
   - region/*.mca
   - entities/*.mca

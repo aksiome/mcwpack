@@ -2,19 +2,20 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
-use super::{FilesystemStorage, Storage};
+use super::Output;
 
-pub struct DirStorage {
+/// Writes the packaged world into a directory.
+pub struct DirOutput {
     root: PathBuf,
 }
 
-impl FilesystemStorage for DirStorage {
-    fn new(path: &Path) -> Self {
+impl DirOutput {
+    pub fn new(path: &Path) -> Self {
         Self { root: path.to_owned() }
     }
 }
 
-impl Storage for DirStorage {
+impl Output for DirOutput {
     fn path(&self) -> Option<&Path> {
         Some(&self.root)
     }

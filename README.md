@@ -26,6 +26,13 @@ This tool is used to automatically prepare a Minecraft World for release. This p
 [![Linux](https://img.shields.io/badge/linux-D97120?style=for-the-badge&logo=linux)](https://github.com/aksiome/mcwpack/releases/latest/download/mcwpack-linux.tar.gz)
 [![macOS](https://img.shields.io/badge/macos-777777?style=for-the-badge&logo=apple)](https://github.com/aksiome/mcwpack/releases/latest/download/mcwpack-macos.zip)
 
+Or install it with cargo (or `cargo binstall mcwpack` to grab the prebuilt binary):
+```
+cargo install mcwpack
+```
+
+Supports both the 26.1+ world layout (`dimensions/<namespace>/<name>/`, namespaced `data/`) and older worlds.
+
 You can either run the program and follow the instructions or use it as a command:
 ```
 Usage: mcwpack [WORLD_PATH] [OPTIONS]
@@ -49,7 +56,7 @@ More information on the default [config.yaml](config.yaml) file.
 
 ## Compiling from source
 
-You need to have **[cargo](https://doc.rust-lang.org/cargo/getting-started/installation.html)** installed on your system.
+You need to have **[cargo](https://doc.rust-lang.org/cargo/getting-started/installation.html)** (Rust 1.88+) installed on your system.
 
 Download the archive or clone the repository:
 ```

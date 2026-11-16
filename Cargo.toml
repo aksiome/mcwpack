@@ -1,31 +1,75 @@
 [package]
 name = "mcwpack"
-version = "0.6.0"
-edition = "2021"
+version = "0.7.0"
+edition = "2024"
+rust-version = "1.88"
+description = "Prepare a Minecraft Java world for release (filter files, clean empty chunks, zip datapacks)"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/aksiome/mcwpack"
+readme = "README.md"
+keywords = ["minecraft", "world", "datapack", "cli", "package"]
+categories = ["command-line-utilities", "games"]
+exclude = [".github/"]
+
+[features]
+default = ["cli"]
+# command line binary (prompts, config editor, colored logs)
+cli = ["dep:clap", "dep:console", "dep:edit", "dep:env_logger", "dep:inquire"]
+
+[[bin]]
+name = "mcwpack"
+path = "src/main.rs"
+required-features = ["cli"]
 
 [dependencies]
 anyhow = "1.0"
-clap = { version = "4.5", features = ["derive", "cargo"] }
-console = "0.15"
-derive_more = "0.99"
-edit = "0.1"
-env_logger = { version = "0.11", default-features = false }
-fastanvil = "0"
-fastnbt = "2"
-flate2 = "1.0"
+clap = { version = "4.6", features = ["derive", "cargo"], optional = true }
+console = { version = "0.16", optional = true }
+edit = { version = "0.1", optional = true }
+env_logger = { version = "0.11", default-features = false, optional = true }
+fastanvil = { version = "0.32", default-features = false }
+fastnbt = "2.6"
+flate2 = "1.1"
 globset = "0.4"
 ignore = "0.4"
-indicatif = { version = "0.17", features = ["rayon"] }
-inquire = { version = "0.7", features = ["console"], default-features = false }
+indicatif = "0.18"
+inquire = { version = "0.9", features = ["console"], default-features = false, optional = true }
 log = "0.4"
-path-absolutize = "3.1"
-rayon = "1.10"
+rayon = "1.12"
 serde = { version = "1.0", features = ["derive"] }
-serde_yaml = "0.9"
-zip = { version = "0.6", features = ["deflate", "time"], default-features = false }
+serde_yaml_ng = "0.10"
+zip = { version = "9.6", features = ["deflate", "time"], default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27"
+zip = { version = "9.6", features = ["deflate"], default-features = false }
 
 [profile.release]
 strip = true
 lto = true
 opt-level = "s"
 codegen-units = 1
+
+# cargo binstall: download the prebuilt binaries from the github release
+[package.metadata.binstall]
+bin-dir = "{ bin }{ binary-ext }"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/mcwpack-windows.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-musl]
+pkg-url = "{ repo }/releases/download/v{ version }/mcwpack-linux.tar.gz"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-unknown-linux-gnu]
+pkg-url = "{ repo }/releases/download/v{ version }/mcwpack-linux.tar.gz"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/mcwpack-macos.zip"
+pkg-fmt = "zip"
+
+[package.metadata.binstall.overrides.aarch64-apple-darwin]
+pkg-url = "{ repo }/releases/download/v{ version }/mcwpack-macos.zip"
+pkg-fmt = "zip"

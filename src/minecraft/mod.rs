@@ -1,3 +1,5 @@
+//! Minecraft save file formats.
+
 pub use level::Level;
 pub use nbt::NbtFormat;
 pub use region::Region;
